@@ -1,0 +1,10 @@
+extends: default
+
+rules:
+  document-start:
+    level: warning
+  line-length:
+    max: 120
+  comments-indentation: disable
+  empty-lines:
+    max: 2

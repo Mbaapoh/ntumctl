@@ -1,0 +1,22 @@
+configs:
+  # Traefik Configs
+  traefik_static_toml:
+    file: "traefik/traefik_static.toml"
+ 
+  nginx_security_conf:
+    file: "enkap/nginx-security.conf"
+    
+  # Connectors Config
+  orangemomo_wait_script:
+    file: "connectors/wait-for-flyway.sh"
+
+  # API Manager Configs
+  deployment_toml:
+    file: "apimanager/deployment.toml"
+  com_enkap_xml:
+    file: "apimanager/com_enkap.xml"
+  token_api_xml:
+    file: "apimanager/token_api.xml"
+
+  test_nginx_conf:
+    file: "test-app/nginx.conf"

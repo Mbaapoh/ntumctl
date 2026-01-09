@@ -1,0 +1,7 @@
+services:
+  frontend:
+    deploy:
+      replicas: 2
+  backend:
+    deploy:
+      replicas: 1

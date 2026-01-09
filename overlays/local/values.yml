@@ -1,0 +1,2 @@
+# Override replica count specifically for the 'local' environment
+replica_count: 3

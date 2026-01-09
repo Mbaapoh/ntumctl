@@ -1,0 +1,79 @@
+services:
+  traefik:
+    image: traefik:v3.3.4
+    command:
+      # Enable API and dashboard
+      - "--api=true"
+      - "--api.dashboard=true"
+      - "--api.insecure=true"  # ⚠️ Disable in production unless protected
+      # Logging
+      - "--log.level=DEBUG"
+      - "--accesslog=true"
+      # Health check
+      - "--ping=true"
+      - "--ping.entrypoint=web"
+      # Docker Swarm provider
+      - "--providers.swarm=true"
+      - "--providers.swarm.endpoint=unix:///var/run/docker.sock"
+      - "--providers.swarm.network=enkap_network"
+      - "--providers.swarm.exposedByDefault=false"
+      # File provider for API Manager's self-signed cert handling
+      - "--providers.file.filename=/etc/traefik/traefik_static.toml"
+      # Entrypoints - HTTP only since SSL termination happens at Hetzner
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.traefik.address=:8080"
+    ports:
+      - "80:80"
+      - "8080:8080"
+      # 443 no longer needed as SSL is terminated at the load balancer
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - enkap_network
+    configs:
+      - source: traefik_static_toml
+        target: /etc/traefik/traefik_static.toml
+    deploy:
+      replicas: 2
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.services.traefik.loadbalancer.server.port=8080"
+        # Ping endpoint
+        - "traefik.http.routers.ping.rule=Path(`/ping`)"
+        - "traefik.http.routers.ping.entrypoints=web"
+        - "traefik.http.routers.ping.service=ping@internal"
+
+        # Dashboard navigation middlewares - keep these
+        - "traefik.http.middlewares.strip-slash.stripprefix.prefixes=/dashboard"
+        - "traefik.http.middlewares.add-slash.redirectregex.regex=^(http://dashboard\\.mbaapoh\\.com/dashboard)$$"
+        - "traefik.http.middlewares.add-slash.redirectregex.replacement=$${1}/"
+        - "traefik.http.middlewares.add-slash.redirectregex.permanent=true"
+        - "traefik.http.middlewares.dashboard-chain.chain.middlewares=add-slash"
+        - "traefik.http.middlewares.to-dashboard.redirectregex.regex=^http://dashboard\\.mbaapoh\\.com/\\$$"
+        - "traefik.http.middlewares.to-dashboard.redirectregex.replacement=http://dashboard.mbaapoh.com/dashboard/"
+        - "traefik.http.middlewares.to-dashboard.redirectregex.permanent=true"
+
+        # Dashboard route - now using HTTP
+        - "traefik.http.routers.traefik-dashboard.rule=Host(`dashboard.mbaapoh.com`) && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))"
+        - "traefik.http.routers.traefik-dashboard.entrypoints=web"
+        - "traefik.http.routers.traefik-dashboard.service=api@internal"
+        - "traefik.http.routers.traefik-dashboard.middlewares=dashboard-chain"
+        - "traefik.http.routers.dashboard-root.rule=Host(`dashboard.mbaapoh.com`) && Path(`/`)"
+        - "traefik.http.routers.dashboard-root.entrypoints=web"
+        - "traefik.http.routers.dashboard-root.middlewares=to-dashboard"
+
+        # Header middleware
+        - "traefik.http.middlewares.hide-server-header.headers.customresponseheaders.Server="
+
+
+networks:
+  enkap_network:
+    external: true
+configs:
+  traefik_static_toml:
+    external: true

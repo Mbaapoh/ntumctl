@@ -1,0 +1,15 @@
+
+# Default values for Enkap Services
+apimanager_image: "my-registry/apimanager"
+apimanager_tag: "1.0.0"
+apimanager_replicas: 1
+apimanager_host: "api.enkap.local"
+
+# Placeholder for database password to satisfy templates
+database_password: ""
+
+wordpress_replicas: 1
+
+# Default values for all environments
+test_app_image: "nginx:1.25-alpine"
+replica_count: 1

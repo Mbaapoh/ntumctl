@@ -1,0 +1,46 @@
+#####################################################################
+# ServersTransport for WSO2 (allows connecting to self-signed HTTPS)
+#####################################################################
+[http.serversTransports.apimtransport]
+  insecureSkipVerify = false
+
+
+#####################################################################
+# Middleware: Strip Server header from responses (security hardening)
+#####################################################################
+[http.middlewares.hide-server-header.headers.customResponseHeaders]
+  Server = ""
+
+
+#####################################################################
+# Middleware: Enforce HTTP Strict Transport Security (HSTS)
+# Instructs browsers to only use HTTPS in the future
+#####################################################################
+[http.middlewares.hsts.headers]
+  stsSeconds = 63072000                 # 2 years
+  stsIncludeSubdomains = true          # Include all subdomains
+  stsPreload = true                    # Enable preload (hstspreload.org)
+
+
+#####################################################################
+# Catch-all router for HTTP (port 80)
+# Applies hide-server-header + HSTS
+#####################################################################
+[http.routers.catchall]
+  rule = "HostRegexp(`{any:.+}`)"
+  entryPoints = ["web"]
+  middlewares = ["hide-server-header", "hsts"]
+  service = "noop@internal"
+
+
+#####################################################################
+# Catch-all router for HTTPS (port 443)
+# Applies hide-server-header + HSTS
+#####################################################################
+[http.routers.catchall-https]
+  rule = "HostRegexp(`{any:.+}`)"
+  entryPoints = ["websecure"]
+  middlewares = ["hide-server-header", "hsts"]
+  service = "noop@internal"
+
+  [http.routers.catchall-https.tls]

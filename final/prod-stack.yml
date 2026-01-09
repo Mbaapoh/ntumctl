@@ -1,0 +1,356 @@
+---
+services:
+
+# ---------- Service: database ----------
+  database:
+    image: mysql:8.0
+    restart: always
+    deploy:
+      placement:
+        constraints:
+          - node.role == manager
+      replicas: 1
+    environment:
+      MYSQL_DATABASE_FILE: /run/secrets/DB_NAME
+      MYSQL_USER_FILE: /run/secrets/DB_USER
+      MYSQL_PASSWORD_FILE: /run/secrets/DB_PASSWORD
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/MYSQL_ROOT_PASSWORD
+    volumes:
+      - db_data:/var/lib/mysql
+    secrets:
+      - DB_NAME
+      - DB_USER
+      - DB_PASSWORD
+      - MYSQL_ROOT_PASSWORD
+    networks:
+      - enkap_network
+
+
+# ---------- Service: wordpress ----------
+  wordpress:
+    image: wordpress:6.8.0-php8.3-apache
+    restart: always
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.labels.role == worker
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.wp.rule=Host(`wp.mbaapoh.com`)
+        - traefik.http.routers.wp.entrypoints=web
+        - traefik.http.services.wp.loadbalancer.server.port=80
+        - traefik.http.middlewares.wp-headers.headers.customrequestheaders.X-Forwarded-Proto=https
+        - traefik.http.middlewares.wp-headers.headers.customrequestheaders.X-Forwarded-Port=443
+        - traefik.http.middlewares.wp-headers.headers.customrequestheaders.X-Forwarded-Host=wp.mbaapoh.com
+        - traefik.http.routers.wp.middlewares=wp-headers,hide-server-header
+    environment:
+      WORDPRESS_DB_HOST: database:3306
+      WORDPRESS_DB_NAME_FILE: /run/secrets/DB_NAME
+      WORDPRESS_DB_USER_FILE: /run/secrets/DB_USER
+      WORDPRESS_DB_PASSWORD_FILE: /run/secrets/WORDPRESS_DB_PASSWORD
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_HOME','https://wp.mbaapoh.com');
+        define('WP_SITEURL','https://wp.mbaapoh.com');
+        define('FS_METHOD','direct');
+    volumes:
+      - wp_content:/var/www/html/wp-content
+    secrets:
+      - DB_NAME
+      - DB_USER
+      - WORDPRESS_DB_PASSWORD
+    networks:
+      - enkap_network
+
+
+# ---------- Service: traefik ----------
+  traefik:
+    image: traefik:v3.3.4
+    command:
+      # Enable API and dashboard
+      - "--api=true"
+      - "--api.dashboard=true"
+      - "--api.insecure=true"  # ⚠️ Disable in production unless protected
+      # Logging
+      - "--log.level=DEBUG"
+      - "--accesslog=true"
+      # Health check
+      - "--ping=true"
+      - "--ping.entrypoint=web"
+      # Docker Swarm provider
+      - "--providers.swarm=true"
+      - "--providers.swarm.endpoint=unix:///var/run/docker.sock"
+      - "--providers.swarm.network=enkap_network"
+      - "--providers.swarm.exposedByDefault=false"
+      # File provider for API Manager's self-signed cert handling
+      - "--providers.file.filename=/etc/traefik/traefik_static.toml"
+      # Entrypoints - HTTP only since SSL termination happens at Hetzner
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.traefik.address=:8080"
+    ports:
+      - "80:80"
+      - "8080:8080"
+      # 443 no longer needed as SSL is terminated at the load balancer
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - enkap_network
+    configs:
+      - source: traefik_static_toml
+        target: /etc/traefik/traefik_static.toml
+    deploy:
+      replicas: 2
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+      labels:
+        - traefik.enable=true
+        - traefik.http.services.traefik.loadbalancer.server.port=8080
+        - traefik.http.routers.ping.rule=Path(`/ping`)
+        - traefik.http.routers.ping.entrypoints=web
+        - traefik.http.routers.ping.service=ping@internal
+        - traefik.http.middlewares.strip-slash.stripprefix.prefixes=/dashboard
+        - traefik.http.middlewares.add-slash.redirectregex.regex=^(http://dashboard\.mbaapoh\.com/dashboard)$$
+        - traefik.http.middlewares.add-slash.redirectregex.replacement=$${1}/
+        - traefik.http.middlewares.add-slash.redirectregex.permanent=true
+        - traefik.http.middlewares.dashboard-chain.chain.middlewares=add-slash
+        - traefik.http.middlewares.to-dashboard.redirectregex.regex=^http://dashboard\.mbaapoh\.com/\$$
+        - traefik.http.middlewares.to-dashboard.redirectregex.replacement=http://dashboard.mbaapoh.com/dashboard/
+        - traefik.http.middlewares.to-dashboard.redirectregex.permanent=true
+        - traefik.http.routers.traefik-dashboard.rule=Host(`dashboard.mbaapoh.com`)
+          && (PathPrefix(`/api`) || PathPrefix(`/dashboard`))
+        - traefik.http.routers.traefik-dashboard.entrypoints=web
+        - traefik.http.routers.traefik-dashboard.service=api@internal
+        - traefik.http.routers.traefik-dashboard.middlewares=dashboard-chain
+        - traefik.http.routers.dashboard-root.rule=Host(`dashboard.mbaapoh.com`) &&
+          Path(`/`)
+        - traefik.http.routers.dashboard-root.entrypoints=web
+        - traefik.http.routers.dashboard-root.middlewares=to-dashboard
+        - traefik.http.middlewares.hide-server-header.headers.customresponseheaders.Server=
+
+# ---------- Service: front_customer_payment_page ----------
+  front_customer_payment_page:
+    image:
+      190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/enkap/customer-payment-page:develop-latest
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.labels.role == worker
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.frontend-customer.rule=Host(`customerpage.mbaapoh.com`)
+        - traefik.http.routers.frontend-customer.entrypoints=web
+        - traefik.http.services.frontend-customer.loadbalancer.server.port=80
+        - traefik.http.middlewares.customer-headers.headers.customrequestheaders.X-Forwarded-Proto=https
+        - traefik.http.middlewares.customer-headers.headers.customrequestheaders.X-Forwarded-Port=443
+        - traefik.http.middlewares.customer-headers.headers.customrequestheaders.X-Forwarded-Host=customerpage.mbaapoh.com
+        - traefik.http.routers.frontend-customer.middlewares=customer-headers,hide-server-header
+    environment:
+      - TZ=Africa/Douala
+      - REACT_APP_API_HOST=http://backend_service_payment
+      - REACT_APP_ACTIVATE_CREDIT_CARD=false
+    networks:
+      - enkap_network
+    configs:
+      - source: nginx_security_conf
+        target: /etc/nginx/conf.d/nginx-security.conf
+
+
+# ---------- Service: redis ----------
+  redis:
+    image: redis:6.2.7
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.labels.role == worker
+    networks:
+      - enkap_network
+    volumes:
+      - redis:/var/lib/redis
+
+
+# ---------- Service: frontend_service_merchantportal ----------
+  frontend_service_merchantportal:
+    image:
+      190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/enkap/merchant-portal:develop-latest
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.labels.role == worker
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.frontend-merchant.rule=Host(`merchantportal.mbaapoh.com`)
+        - traefik.http.routers.frontend-merchant.entrypoints=web
+        - traefik.http.services.frontend-merchant.loadbalancer.server.port=80
+        - traefik.http.middlewares.frontend-headers.headers.customrequestheaders.X-Forwarded-Proto=https
+        - traefik.http.middlewares.frontend-headers.headers.customrequestheaders.X-Forwarded-Port=443
+        - traefik.http.middlewares.frontend-headers.headers.customrequestheaders.X-Forwarded-Host=merchantportal.mbaapoh.com
+        - traefik.http.routers.frontend-merchant.middlewares=frontend-headers,hide-server-header
+    environment:
+      - TZ=UTC
+      - REACT_APP_API_HOST=http://backend_service_merchantapi
+      - REACT_API_MANAGER=http://backend_service_apimanager:9763/devportal/
+    networks:
+      - enkap_network
+    configs:
+      - source: nginx_security_conf
+        target: /etc/nginx/conf.d/nginx-security.conf
+
+
+# ---------- Service: backend_service_merchantapi ----------
+  backend_service_merchantapi:
+    image:
+      190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/enkap/merchantportal:develop-latest
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.labels.role == worker
+    environment:
+      - SERVER_PORT=8081
+      - SPRING_REDIS_HOST=enkap_redis
+      - SPRING_DATASOURCE_URL=jdbc:mysql://10.0.11.11:3306/enkap_app?useUnicode=true&characterEncoding=utf8&autoReconnect=true
+      - SPRING_DATASOURCE_USERNAME=enkap
+      - SPRING_DATASOURCE_PASSWORD=enkap
+      - SPRING_MAIL_HOST=sandbox.smtp.mailtrap.io
+      - SPRING_MAIL_PORT=465
+      - SPRING_MAIL_USERNAME=c1f689809d4bc7
+      - SPRING_MAIL_PASSWORD=5f9e13ad337beb
+      - SPRING_MAIL_PROTOCOL=smtp
+      - SPRING_MAIL_FROM=enkap.mailer@mavdev.eu
+      - SPRING_MAIL_TO=smobilpal_approval@maviance.com
+      - SPRING_MAIL_TO_MAVIANCE_STAFF=smobilpal_approval@maviance.com
+      - SMOBILPAL_SECURITY_REMEMBERME_KEY=6e0728b4ed4e448cb928ddf3c921f4fa
+      - UI_URL=http://frontend_service_merchantportal
+      - SERVER_SERVLET_SESSION_COOKIE_DOMAIN=testenkap.mbaapoh.com
+      - FILTERS_CORS_FILTER_ALLOWED_ORIGINS=http://localhost:3000,https://frontend_service_merchantportal
+      - WSO2_STORE_URL=http://enkap_backend_service_apimanager:9763/devportal
+      - WSO2_STORE_SIGNUP_URL=http://backend_service_apimanager:9763/store/site/blocks/user/sign-up/ajax/user-add.jag
+      - TZ=Africa/Douala
+    networks:
+      - enkap_network
+
+
+# ---------- Service: backend_service_apimanager ----------
+  backend_service_apimanager:
+    image: "190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/enkap/apimanager:develop-latest"
+    deploy:
+      replicas: 5
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.labels.role == worker
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.apim.rule=Host(`store.mbaapoh.com`)
+        - traefik.http.routers.apim.entrypoints=web
+        - traefik.http.services.apim.loadbalancer.server.port=9443
+        - traefik.http.services.apim.loadbalancer.server.scheme=https
+        - traefik.http.services.apim.loadbalancer.serversTransport=apimtransport@file
+        - traefik.http.middlewares.apim-headers.headers.customrequestheaders.X-Forwarded-Proto=https
+        - traefik.http.middlewares.apim-headers.headers.customrequestheaders.X-Forwarded-Port=443
+        - traefik.http.middlewares.apim-headers.headers.customrequestheaders.X-Forwarded-Host=store.mbaapoh.com
+        - traefik.http.routers.apim.middlewares=apim-headers
+    networks:
+      - enkap_network
+    environment:
+      - TZ=UTC
+      - DATABASE_PASSWORD="enkap"
+    configs:
+      - source: deployment_toml
+        target: /tmp/wso2am-4.1.0/repository/conf/deployment.toml
+      - source: com_enkap_xml
+        target: /tmp/wso2am-4.1.0/repository/deployment/server/userstores/com_enkap.xml
+      - source: token_api_xml
+        target:
+          /tmp/wso2am-4.1.0/repository/deployment/server/synapse-configs/default/api/_TokenAPI_.xml
+
+
+# ---------- Service: toolbox ----------
+  toolbox:
+    image: nicolaka/netshoot
+    command: sleep infinity
+    networks:
+      - enkap_network
+    deploy:
+      mode: global
+
+
+# ---------- Service: backend_service_payment ----------
+  backend_service_payment:
+    image:
+      190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/enkap/payments:develop-latest
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.labels.role == worker
+    environment:
+      - SERVER_PORT=8080
+      - SPRING_REDIS_HOST=enkap_redis
+      - SPRING_DATASOURCE_URL=jdbc:mysql://10.0.11.11:3306/enkap_app?useUnicode=true&characterEncoding=utf8&autoReconnect=true
+      - SPRING_DATASOURCE_USERNAME=enkap
+      - SPRING_DATASOURCE_PASSWORD=enkap
+      - PAYMENT_URL_BASE=http://backend_service_apimanager:8280/payment
+      - SPRING_MAIL_HOST=smtp.mailtrap.io
+      - SPRING_MAIL_PORT=465
+      - SPRING_MAIL_USERNAME=enkap
+      - SPRING_MAIL_PASSWORD=enkap
+      - SPRING_MAIL_PROTOCOL=smtp
+      - SPRING_MAIL_FROM=enkap.mailer@mavdev.eu
+      - FILTERS_CORS_FILTER_ALLOWED_ORIGINS=*
+      - SMOBILPAL_APM_JWT_KEY=LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURxVENDQXBHZ0F3SUJBZ0lFWWZFVlNqQU5CZ2txaGtpRzl3MEJBUXNGQURCa01Rc3dDUVlEVlFRR0V3SlYNClV6RUxNQWtHQTFVRUNBd0NRMEV4RmpBVUJnTlZCQWNNRFUxdmRXNTBZV2x1SUZacFpYY3hEVEFMQmdOVkJBb00NCkJGZFRUekl4RFRBTEJnTlZCQXNNQkZkVFR6SXhFakFRQmdOVkJBTU1DV3h2WTJGc2FHOXpkREFlRncweU1qQXgNCk1qWXdPVE15TlRoYUZ3MHlOREEwTXpBd09UTXlOVGhhTUdReEN6QUpCZ05WQkFZVEFsVlRNUXN3Q1FZRFZRUUkNCkRBSkRRVEVXTUJRR0ExVUVCd3dOVFc5MWJuUmhhVzRnVm1sbGR6RU5NQXNHQTFVRUNnd0VWMU5QTWpFTk1Bc0cNCkExVUVDd3dFVjFOUE1qRVNNQkFHQTFVRUF3d0piRzlqWVd4b2IzTjBNSUlCSWpBTkJna3Foa2lHOXcwQkFRRUYNCkFBT0NBUThBTUlJQkNnS0NBUUVBa2RnbmNvQ3J6NjU1THE4cFRkWDA3ZW9WQmpkWkRDVUU2dWVCZDBEMWhwSjANCi96RTN4M0F6NnRsdnpzOThQc1B1R3phUU9NbXVMYTRxeE5KK09LeEptdXREVWxDbHB1dnh1ZitqeXE0Z0NWNXQNCkVJSUxXUk1CamxCRXBKZldtNjMrVktLVTRudkJXTko3S2ZoV2psOCtEVWROU2gycENETHBVT2JtYjlLcXVxYzENCng0Qmd0dGpONHJ4L1ArMy92KzFqRVRYeklQMUw0NHlIdHBRTnYwa2hZZjRqL2FIamNFcmk5eWt2cHoxbXRkYWMNCmJyS0syNU40VjFISFJ3RHFaaUp6T0NDSVNYRHVxQjZ3Z3VZL3Y0bjBsMVh0ckVzN2lDeWZSRndOU0tOckxxcjINCjN0UjFDc2NtTGZiSDZaTGc1Q1lKVEQrMXVQU3gwSE1PQjRXdjUxUGJXd0lEQVFBQm8yTXdZVEFVQmdOVkhSRUUNCkRUQUxnZ2xzYjJOaGJHaHZjM1F3SFFZRFZSME9CQllFRkgwS1EzWVRaSnhUc05zUHlyWk9TRmdYWGhHK01CMEcNCkExVWRKUVFXTUJRR0NDc0dBUVVGQndNQkJnZ3JCZ0VGQlFjREFqQUxCZ05WSFE4RUJBTUNCUEF3RFFZSktvWkkNCmh2Y05BUUVMQlFBRGdnRUJBRk5KMzRDSWlJbEN4bXlwMjcrS0EyMjRMYUhWdEw1RHVjRkswUDIyRlErUUtrT04NCmlVd083MEtvVkZyZUJIMVNteHU0ZVBXazZyTVpGT001b0w4SFhZZzN0d3krNWVHY0wzUFFkN1g1ZHdBcWxWaXYNCnpva29pNlNEYUEvYklHNkovTzFVOVFkNFhFVkpkVnVMcWprMStjcDcwQUx0MFg2QjdzTkxmakZjYnozalFVTE4NCm5LOEhOdnFibjd6UXVQMTBzOHA1eTJxVmtQQkEvcGppZ1JEc0lXUjZwNzhRRVNGK1RhSEZqeGZjRDZmOWNuWWkNCmUreUVIRVJ0RzhrOHg1akxGZStvZEkxL1FHWlA4Rnkwb0tUK0UvVEoxRkJoNHJCMUZ0S3lscUdlYXVQdTg5RG4NCmFKOStrdnBOUTk0eUZtRXVodERCeXZEaWp4QXF2bGluM1RQSWZ5OD0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=
+      - TZ=UTC
+      - SERVER_SERVLET_SESSION_COOKIE_DOMAIN=enkap.maviance.info
+    networks:
+      - enkap_network
+
+configs:
+  traefik_static_toml:
+    external: true
+  nginx_security_conf:
+    external: true
+  deployment_toml:
+    external: true
+  com_enkap_xml:
+    external: true
+  token_api_xml:
+    external: true
+volumes:
+  db_data:
+  wp_content:
+  redis:
+    driver: local
+networks:
+  enkap_network:
+    external: true
+secrets:
+  DB_NAME:
+    external: true
+  DB_USER:
+    external: true
+  DB_PASSWORD:
+    external: true
+  MYSQL_ROOT_PASSWORD:
+    external: true
+  WORDPRESS_DB_PASSWORD:
+    external: true
+

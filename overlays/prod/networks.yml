@@ -1,0 +1,15 @@
+traefik_network:
+  external: true
+  driver: overlay
+  attachable: true
+
+enkap_network:
+  external: true
+  driver: overlay
+  attachable: true
+
+
+
+ 
+
+

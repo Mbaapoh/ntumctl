@@ -1,0 +1,19 @@
+services:
+  toolbox:
+    image: nicolaka/netshoot
+    command: sleep infinity
+    networks:
+      - enkap_network
+    deploy:
+      mode: global
+    
+
+
+networks:
+  enkap_network:
+    external: true
+
+volumes:
+  redis:
+    driver: local
+

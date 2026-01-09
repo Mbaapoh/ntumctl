@@ -1,0 +1,17 @@
+services:
+  web:
+    image: nginx:alpine
+    networks:
+      - web_net
+    secrets:
+      - api_key
+    deploy:
+      replicas: 1
+
+networks:
+  web_net:
+    external: true
+
+secrets:
+  api_key:
+    external: true

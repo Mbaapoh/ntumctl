@@ -1,0 +1,6 @@
+# In overlays/test/override.yml
+services:
+  test-app:
+    deploy:
+      labels:
+        - "override.label=true"

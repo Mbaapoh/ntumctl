@@ -1,0 +1,8 @@
+volumes:
+  redis:
+    external: true
+    driver: local
+    
+  traefik_letsencrypt:
+    external: true
+    driver: local

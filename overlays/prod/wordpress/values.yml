@@ -1,0 +1,5 @@
+
+db_image: mysql:8
+db_container_name: wordpress_db2
+db_restart: on-failure
+wordpress_replicas: 2

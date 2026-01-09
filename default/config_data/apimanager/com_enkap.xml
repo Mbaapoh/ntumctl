@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<UserStoreManager class="com.maviance.enkap.wso2.user.EnkapUserStoreManager">
+    <Property name="driverName">com.mysql.cj.jdbc.Driver</Property>
+    <Property name="url">jdbc:mysql://10.0.11.11:3306/enkap_app_v2?useUnicode=true&amp;characterEncoding=utf8&amp;autoReconnect=true&amp;useSSL=false</Property>
+    <Property name="userName">enkap</Property>
+    <Property name="password">enkap</Property>
+    <Property name="Disabled">false</Property>
+    <Property name="ReadOnly">true</Property>
+    <Property name="CaseInsensitiveUsername">true</Property>
+    <Property name="SelectUserSQL">SELECT BU_LOGIN, BU_PASSWORD, BU_ACTIVATED FROM SPAL_USER WHERE LOWER(BU_LOGIN)=LOWER(?)</Property>
+    <Property name="UserFilterSQLCaseInsensitive">SELECT BU_LOGIN FROM SPAL_USER WHERE LOWER(BU_LOGIN) LIKE LOWER(?) ORDER BY BU_LOGIN</Property>
+    <Property name="IsUserExistingSQLCaseInsensitive">SELECT BU_ID FROM SPAL_USER WHERE LOWER(BU_LOGIN)=LOWER(?)</Property>
+    <Property name="GetUserIDFromUserNameSQLCaseInsensitive">SELECT BU_ID FROM SPAL_USER WHERE LOWER(BU_LOGIN)=LOWER(?)</Property>
+    <Property name="UserNameUniqueAcrossTenants">false</Property>
+    <Property name="DomainName">com.enkap</Property>
+    <Property name="Description">Enkap Merchant User DB</Property>
+    <!-- connection to primary UserStore db to assign subscriber role to Enkap user -->
+
+    <Property name="primary.dataSource">jdbc/WSO2USER_DB</Property>
+    <Property name="Roles">subscriber</Property>
+    <Property name="HasEnkapUserSubscriberRole">SELECT COUNT(UM_USER_NAME) FROM UM_HYBRID_USER_ROLE INNER JOIN UM_HYBRID_ROLE ON UM_HYBRID_USER_ROLE.UM_ROLE_ID=UM_HYBRID_ROLE.UM_ID AND UM_HYBRID_USER_ROLE.UM_TENANT_ID=UM_HYBRID_ROLE.UM_TENANT_ID INNER JOIN UM_DOMAIN ON UM_HYBRID_USER_ROLE.UM_DOMAIN_ID = UM_DOMAIN.UM_DOMAIN_ID AND UM_HYBRID_USER_ROLE.UM_TENANT_ID= UM_DOMAIN.UM_TENANT_ID WHERE LOWER(UM_DOMAIN.UM_DOMAIN_NAME)=LOWER(?) AND LOWER(UM_HYBRID_USER_ROLE.UM_USER_NAME)=LOWER(?) AND UM_HYBRID_USER_ROLE.UM_TENANT_ID=?</Property>
+    <Property name="InsertSubscriberRolesForHybridEnkapUser">INSERT INTO UM_HYBRID_USER_ROLE(UM_USER_NAME,UM_ROLE_ID,UM_TENANT_ID,UM_DOMAIN_ID) VALUES (?, (SELECT UM_ID FROM UM_HYBRID_ROLE WHERE UM_ROLE_NAME=? AND UM_TENANT_ID=?),?, (SELECT UM_DOMAIN_ID FROM UM_DOMAIN WHERE UM_DOMAIN_NAME=? AND UM_TENANT_ID=?))</Property>
+</UserStoreManager>

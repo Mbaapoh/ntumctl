@@ -1,0 +1,13 @@
+[project]
+name = "ntumctl"
+version = "0.1.0"
+description = "A Helm-inspired templating engine for Docker Swarm"
+requires-python = ">=3.8"
+dependencies = [
+    "ruamel.yaml==0.18.10",
+    "Jinja2==3.1.6",
+    "requests==2.32.3"
+]
+
+[project.scripts]
+ntumctl = "ntumctl.__main__:main"

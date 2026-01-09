@@ -1,0 +1,263 @@
+services:
+  # 1) Copy migration scripts out of the connector image
+  copy-scripts:
+    image: 
+      190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/connectors/cm-orange-momo:master-3.0.49
+    command: |
+      sh -c '
+        echo "=== COPY-SCRIPTS:START $$(date -u +%FT%TZ) ===";
+        SRC=/app/migrations;
+        if [ ! -d "$$SRC" ] || [ -z "$$(find $$SRC -mindepth 1 -print -quit)" ]; then
+          echo "❌ Migration source directory $$SRC not found or is empty." >&2;
+          exit 1;
+        fi
+        cp -r "$$SRC/"* /data/ && touch /data/.copy_done &&
+        echo "✅ Migrations successfully copied.";
+        echo "=== COPY-SCRIPTS:END $$(date -u +%FT%TZ) ===";
+      '
+    volumes:
+      - orangemomo_migrations:/data
+    environment:
+      - FORCE_DEPLOY=
+    deploy:
+      replicas: 1
+      restart_policy: {condition: none}
+      placement:
+        constraints: ["node.role == manager"]
+    networks: [connectors_network]
+
+  # 2) Run Flyway after copy is complete
+  flyway:
+    image: flyway/flyway:9.22
+    entrypoint: ["/bin/sh", "-c"]
+    command: |
+      '
+        # set -e makes the script exit immediately if any command fails.
+        set -e
+        echo "=== FLYWAY:START $$(date -u +%FT%TZ) ==="
+        until [ -f /data/.copy_done ]; do
+          echo "  …waiting for migration scripts…"
+          sleep 3
+        done
+        echo "✅ Scripts found. Running flyway migrate..."
+        flyway \
+          -locations=filesystem:/flyway/sql \
+          -url=jdbc:mysql://10.0.11.11:3306/orangemomo?useSSL=false \
+          -defaultSchema=orangemomo \
+          -user=orangemomo \
+          -password=orangemomo \
+          -baselineOnMigrate=true \
+          migrate
+        echo "✅ Flyway migrate command finished. Creating marker file..."
+        touch /data/.migrations_done
+        echo "✅ Marker file .migrations_done created."
+        echo "=== FLYWAY:END $$(date -u +%FT%TZ) ==="
+      '
+    volumes:
+      - orangemomo_migrations:/flyway/sql
+      - orangemomo_migrations:/data
+    environment:
+      - FORCE_DEPLOY=
+    deploy:
+      replicas: 1
+      restart_policy: {condition: none}
+      placement:
+        constraints: ["node.role == manager"]
+    networks: [connectors_network]
+
+  # 3) Connector – waits for /data/.migrations_done
+  orangemomo:
+    image: 
+      190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/connectors/cm-orange-momo:master-3.0.49
+    configs:
+      - source: orangemomo_wait_script
+        target: /wait.sh
+        mode: 0555
+    entrypoint: ["/wait.sh", "docker-entrypoint.sh"]
+    volumes:
+      - orangemomo_migrations:/data
+    healthcheck:
+      # This robust healthcheck verifies that nginx, php-fpm, and the app endpoint are all working.
+      test: ["CMD-SHELL", "pgrep -x nginx >/dev/null && pgrep php-fpm >/dev/null &&
+            curl --fail --silent http://localhost/ping >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      placement:
+        constraints: ["node.labels.role == worker"]
+    networks: [connectors_network]
+    ports:
+      - "8079:8079"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      # ------------------------------------------------------------------
+      #  Runtime / global
+      # ------------------------------------------------------------------
+      APPLICATION_ENV: "production"
+      TZ: "Africa/Douala"
+
+      # ------------------------------------------------------------------
+      #  Worker tuning
+      # ------------------------------------------------------------------
+      APPLICATION_PAYMENT_WORKERS: "10"
+      APPLICATION_CALLBACK_WORKERS: "10"
+      APPLICATION_STATUS_CHECK_WORKER: "10"
+      WORKER_MAX_RUNTIME: "3600"
+
+      # ------------------------------------------------------------------
+      #  Health-check thresholds
+      # ------------------------------------------------------------------
+      HEALTH_DISK_LIMIT: "0.5"
+      HEALTH_DISK_ROOT_PATH: "/tmp"
+      HEALTH_MEMORY_LIMIT: "0.2"
+      HEALTH_PENDING_THRESHOLD: "100"
+      HEALTH_REMOTE_STATUS_TIMEOUT: "60"
+      HEALTH_REMOTE_HOST: "nodered.dev.maviance.info"
+      HEALTH_REMOTE_PORT: "443"
+
+      # ------------------------------------------------------------------
+      #  Orange-Momo connector specifics
+      # ------------------------------------------------------------------
+      SERVICE_NAMESPACE: "OrangeStandard"
+      ORANGE_MAX_AMOUNT: "1000000"
+      ORANGE_AUTHORIZATION_HOST: "https://nodered.dev.maviance.info/om"
+      ORANGE_API_HOST: "https://nodered.dev.maviance.info/om"
+      ORANGE_CUSTOMERPHONE_REGEX: "/.+/"
+      ORANGE_GRANT_TYPE: "client_credentials"
+      ORANGE_ENABLED_SERVICES: "Cashout,Cashin,MP"
+
+      # Mobile Payment credentials
+      ORANGE_MP_CONSUMER_KEY: "ihF7ZE6MpGQVrUdH2V4QgMZWAJYa"
+      ORANGE_MP_CONSUMER_SECRET: "47fXyz1SLddHzgf0lbsyK5gUAmsa"
+      ORANGE_MP_API_USERNAME: "MAVIANCEAPITEST"
+      ORANGE_MP_API_PASSWORD: "MAVIANCEAPITEST2020"
+      ORANGE_MP_FROM_CHANNEL_MSISDN: "691301143"
+      ORANGE_MP_PIN: "2222"
+      ORANGE_MP_DESCRIPTION: "description"
+
+      # Cash-in credentials
+      ORANGE_CASHIN_CONSUMER_KEY: "ihF7ZE6MpGQVrUdH2V4QgMZWAJYa"
+      ORANGE_CASHIN_CONSUMER_SECRET: "47fXyz1SLddHzgf0lbsyK5gUAmsa"
+      ORANGE_CASHIN_API_USERNAME: "MAVIANCEAPITEST"
+      ORANGE_CASHIN_API_PASSWORD: "MAVIANCEAPITEST2020"
+      ORANGE_CASHIN_FROM_CHANNEL_MSISDN: "691301143"
+      ORANGE_CASHIN_PIN: "2222"
+      ORANGE_CASHIN_DESCRIPTION: "description"
+
+      # Cash-out credentials
+      ORANGE_CASHOUT_CONSUMER_KEY: "4BVZi3NwlOBfX1s3VOyBTlJYgaka"
+      ORANGE_CASHOUT_CONSUMER_SECRET: "jUL8k57k3MhKiZTy5ymjLdhdLeQa"
+      ORANGE_CASHOUT_API_USERNAME: "MAVIANCEPRODCICO"
+      ORANGE_CASHOUT_API_PASSWORD: "MAVIANCEPRODCICO122021"
+      ORANGE_CASHOUT_FROM_CHANNEL_MSISDN: "695127683"
+      ORANGE_CASHOUT_PIN: "3061"
+      ORANGE_CASHOUT_DESCRIPTION: "cashout transaction"
+
+      # Info / lookup credentials
+      ORANGE_INFO_CONSUMER_KEY: "ihF7ZE6MpGQVrUdH2V4QgMZWAJYa"
+      ORANGE_INFO_CONSUMER_SECRET: "47fXyz1SLddHzgf0lbsyK5gUAmsa"
+      ORANGE_INFO_API_USERNAME: "MAVIANCEAPITEST"
+      ORANGE_INFO_API_PASSWORD: "MAVIANCEAPITEST2020"
+      ORANGE_INFO_FROM_CHANNEL_MSISDN: "691301143"
+      ORANGE_INFO_PIN: "2222"
+
+      # ------------------------------------------------------------------
+      #  Database & cache
+      # ------------------------------------------------------------------
+      MYSQL_DATABASE: "orangemomo"
+      MYSQL_USER: "orangemomo"
+      MYSQL_PASSWORD: "orangemomo"
+      MYSQL_HOST: "10.0.11.11"
+      MYSQL_PORT: "3306"
+      REDIS_HOST: "10.0.11.11"
+      REDIS_PORT: "6380"
+      REDIS_LIFETIME: "18000"
+      REDIS_AUTH: "ChAdsadasp3PcyHCHTW6Y9KFbmcedKE39"
+
+      # ------------------------------------------------------------------
+      #  Queue (Beanstalkd)
+      # ------------------------------------------------------------------
+      QUEUE_BEANSTALKD_HOST: "10.0.11.11"
+      QUEUE_BEANSTALKD_PORT: "11300"
+      QUEUE_BEANSTALKD_TIMEOUT: "60"
+      QUEUE_BEANSTALKD_TTR: "500"
+
+      # ------------------------------------------------------------------
+      #  Status-check & callback tuning
+      # ------------------------------------------------------------------
+      STATUS_CHECK_CALLBACK_ENDPOINT_SUPPORTED: "false"
+      STATUS_CHECK_ON_SUCCESSFUL_PAYMENTS: "false"
+      STATUS_CHECK_ON_ERROR_PAYMENTS: "true"
+      STATUS_CHECK_DELAY_EXECUTION: "0"
+      STATUS_CHECK_DELAYING_STRATEGY: "BALANCE"
+      IS_STATUS_CHECK_SUPPORTED: "true"
+      STATUS_CHECK_EXPOBACKOFF_STRATEGY_BASE: "2"
+      STATUS_CHECK_EXPOBACKOFF_STRATEGY_CAP: "32"
+      STATUS_CHECK_BALANCE_STRATEGY_DELAY: "7200"
+      STATUS_CHECK_NOTIFICATION_THRESHOLD: "30"
+      STATUS_CHECK_MAX_ATTEMPTS: "50"
+      FINALYZE_TRANSACTION_AFTER_MAX_STATUS_CHECK_REACHED: "false"
+
+      CALLBACK_TIMEOUT: "60"
+      CALLBACK_MAX_ATTEMPTS: "5"
+      CALLBACK_VERIFY_SSL: "false"
+      CALLBACK_API_KEY: "fasde5e3-edaf-5654-bc52-190e2c3e3cab"
+      CALLBACK_DELAY: "10"
+      CALLBACK_API_VERSION: "1.1.0"
+
+      # ------------------------------------------------------------------
+      #  Misc
+      # ------------------------------------------------------------------
+      PAYMENTS_EXPIRATION_SECONDS: "300"
+      BALANCE_CHECK_SUPPORTED: "false"
+      API_KEY: "TESTKEY"
+      IP_WHITELIST: "3.127.60.66,127.0.0.1,172.18.0.1,172.19.0.1,172.30.0.1,172.19.0.1,172.19.0.1,188.68.40.246"
+      ENABLE_IP_FIREWALL: "false"
+      TEAMS_URL: "https://finafrikltd.webhook.office.com/webhookb2/25bd2782-488c-4afa-ab14-590d023c664c@75ac794e-b812-40ff-85dd-e3c203d78686/IncomingWebhook/537ead17081c4894b6155245dd471ab2/bf9b6f6b-a7c7-4db2-9174-fcc2ca56b812"
+      ENDPOINTS_BYPASS_FIREWALL: "ping,callback"
+      PURCHASE_CALLBACK_URL: "none"
+      IP_BYPASS_FIREWALL: "true"
+      PAYMENT_VERIFY_SSL: "false"
+      PAYMENT_TIMEOUT: "120"
+      EMS_HOST: "10.0.11.11"
+      EMS_PORT: "6379"
+      EMS_AUTH: "ChAdsadasp3PcyHCHTW6Y9KFbmcedKE39"
+      EMS_NAMESPACE: "maviance.ems.errors"
+networks:
+  connectors_network:
+    external: true                    # overlay network
+
+volumes:
+  orangemomo_migrations:
+    external: true                    # docker volume create orangemomo_migrations
+
+configs:
+  orangemomo_wait_script:
+    external: true                    # registered from wait-for-flyway.sh
+
+# ------------------------------------------------------------------
+# Services
+# ------------------------------------------------------------------

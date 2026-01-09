@@ -1,0 +1,4 @@
+apimanager_image: 190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/enkap/apimanager:develop-latest
+apimanager_host: store.mbaapoh.com
+apimanager_replicas: 5
+database_password: enkap

@@ -1,0 +1,25 @@
+services:
+  test-app:
+    image: "nginx:1.25-alpine"
+    networks:
+      - test_net
+    secrets:
+      - test_api_key
+    configs:
+      - source: test_nginx_conf
+        target: /etc/nginx/nginx.conf
+    deploy:
+      replicas: 1
+      labels:
+        - "base.label=true"
+
+# Define the resources the service needs
+networks:
+  test_net:
+    external: true
+configs:
+  test_nginx_conf:
+    external: true
+secrets:
+  test_api_key:
+    external: true

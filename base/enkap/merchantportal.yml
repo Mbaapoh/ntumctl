@@ -1,0 +1,35 @@
+services:
+  frontend_service_merchantportal:
+    image: 190853051067.dkr.ecr.eu-central-1.amazonaws.com/smobilpay/enkap/merchant-portal:develop-latest
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.labels.role == worker
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.frontend-merchant.rule=Host(`merchantportal.mbaapoh.com`)"
+        - "traefik.http.routers.frontend-merchant.entrypoints=web"
+        - "traefik.http.services.frontend-merchant.loadbalancer.server.port=80"
+        - "traefik.http.middlewares.frontend-headers.headers.customrequestheaders.X-Forwarded-Proto=https"
+        - "traefik.http.middlewares.frontend-headers.headers.customrequestheaders.X-Forwarded-Port=443"
+        - "traefik.http.middlewares.frontend-headers.headers.customrequestheaders.X-Forwarded-Host=merchantportal.mbaapoh.com"
+        - "traefik.http.routers.frontend-merchant.middlewares=frontend-headers,hide-server-header"
+    environment:
+      - TZ=UTC
+      - REACT_APP_API_HOST=http://backend_service_merchantapi
+      - REACT_API_MANAGER=http://backend_service_apimanager:9763/devportal/
+    networks:
+      - enkap_network
+    configs:
+      - source: nginx_security_conf
+        target: /etc/nginx/conf.d/nginx-security.conf
+
+configs:
+  nginx_security_conf:
+    external: true
+networks:
+  enkap_network:
+    external: true

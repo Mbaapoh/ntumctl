@@ -1,6 +1,6 @@
 # ntumctl
 
-ntumctl is a powerful, Helm-inspired templating engine designed to simplify and automate Docker Swarm deployments. It enables you to manage complex multi-environment configurations using a clean "base + overlay" structure, ensuring your deployments are dry, reusable, and maintainable.
+ntumctl is a specialized templating engine built **exclusively for Docker Swarm** to manage stack files at scale. It solves the challenge of managing massive, monolithic Compose files by introducing a "Base + Overlay" architecture tailored for Swarm.
 
 ## 🚀 Key Features
 

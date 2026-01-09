@@ -25,38 +25,7 @@ docker service ls | grep "local-stack"
 sleep 10
 
 
-# --- Test 2: Production Group Deployment with Infisical ---
-echo "---
---- TEST 2: Deploying 'enkap' group to 'prod' with Infisical secrets...
----"
-# Clean up previous prod deployments
-.venv/bin/ntumctl deploy enkap --env prod && docker stack rm prod-enkap-stack || true
 
-# Apply all resources for 'prod' using Infisical
-.venv/bin/ntumctl apply resources --env prod
-# Note: Infisical sync might fail locally if not configured, allowing to proceed
-.venv/bin/ntumctl apply secrets --from infisical-cli --env prod || true
-
-# Deploy only the 'enkap' group
-.venv/bin/ntumctl deploy enkap --env prod
-
-# Verify the result
-echo "--- Verifying prod 'enkap' deployment... ---"
-docker service ls | grep "prod-enkap-stack"
-sleep 10
-
-
-# --- Test 3: Specific Service Deployment ---
-echo "---
---- TEST 3: Updating only 'redis' service in 'enkap' group...
----"
-# Deploy just one service from the group
-.venv/bin/ntumctl deploy enkap --env prod --services redis
-
-# Verify the result
-echo "--- Verifying service update... ---"
-docker service ls | grep "prod-enkap-stack"
-sleep 10
 
 
 # --- Test 4: Compose command (Dry-Run) ---

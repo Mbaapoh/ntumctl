@@ -21,7 +21,7 @@ def main():
 
     # --- Deploy & Compose Commands ---
     deploy_parser = subparsers.add_parser("deploy", help="Deploy a stack to an environment.", parents=[base_parser])
-    deploy_parser.add_argument("group", help='The service group to deploy (e.g., enkap, or "all").')
+    deploy_parser.add_argument("group", help='The service group to deploy (e.g., wordpress, or "all").')
     deploy_parser.add_argument("--services", help="Optional: Comma-separated list of specific services.")
     deploy_parser.add_argument("--secrets-provider", choices=['file', 'infisical-cli', 'infisical-api'], default='file', help="Source for secrets (default: file).")
     deploy_parser.add_argument("--skip-resources", action="store_true", help="Skip automatic resource application.")
@@ -29,7 +29,7 @@ def main():
     deploy_parser.set_defaults(func=deployer_main, action="deploy")
 
     compose_parser = subparsers.add_parser("compose", help="Generate a stack file without deploying (dry-run).", parents=[base_parser])
-    compose_parser.add_argument("group", help='The service group to compose (e.g., enkap, or "all").')
+    compose_parser.add_argument("group", help='The service group to compose (e.g., wordpress, or "all").')
     compose_parser.add_argument("--services", help="Optional: A comma-separated list of specific services.")
     compose_parser.set_defaults(func=deployer_main, action="compose")
     

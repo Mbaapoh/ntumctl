@@ -44,7 +44,7 @@ The `deploy` command is your main entry point. It handles validation, resource c
 
 **Deploy a specific group to production:**
 ```bash
-.venv/bin/ntumctl deploy enkap --env prod
+.venv/bin/ntumctl deploy wordpress --env prod
 ```
 
 **Deploy with Infisical Secrets:**
@@ -86,7 +86,7 @@ You can manage resources (networks, volumes, configs, secrets) independently if 
 ```
 ntumctl/
 ├── base/                   # Base service definitions (YAML)
-│   ├── enkap/              # Service groups
+│   ├── web/                # Service groups
 │   └── wordpress/
 ├── overlays/               # Environment-specific overrides
 │   ├── local/

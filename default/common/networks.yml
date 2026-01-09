@@ -1,12 +1,5 @@
 networks:
-  enkap_network:
-    external: true
-
   traefik_public:
-    external: true
-
-  # Add the missing network
-  connectors_network:
     external: true
 
     

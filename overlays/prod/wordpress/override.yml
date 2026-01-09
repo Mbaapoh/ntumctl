@@ -21,7 +21,7 @@ services:
       - DB_PASSWORD
       - MYSQL_ROOT_PASSWORD
     networks:
-      - enkap_network
+      - web_net
 
   wordpress:
     image: wordpress:6.8.0-php8.3-apache
@@ -57,4 +57,4 @@ services:
       - DB_USER
       - WORDPRESS_DB_PASSWORD
     networks:
-      - enkap_network
+      - web_net
